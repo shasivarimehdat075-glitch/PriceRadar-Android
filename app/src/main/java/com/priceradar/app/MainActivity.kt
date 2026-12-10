@@ -10,6 +10,7 @@ import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -54,18 +55,7 @@ data class Product(
     val bestTotal get() = bestOffer.price + bestOffer.shipping
 }
 
-private val sampleProducts = listOf(
-    Product(1, "Apple iPhone 16 — 128 Go", "Smartphones", "📱", 899.0,
-        listOf(Offer("TechMarket",789.0,0.0,"Livraison offerte"), Offer("MegaShop",809.0,4.99,"Livraison 2–3 jours"), Offer("PhoneStore",829.0,0.0,"En stock")), "−12 % en 30 jours"),
-    Product(2, "Sony WH-1000XM5", "Audio", "🎧", 399.0,
-        listOf(Offer("AudioZone",279.0,0.0,"Livraison offerte"), Offer("MegaShop",289.0,3.99,"Livraison 2–3 jours"), Offer("TechMarket",299.0,0.0,"En stock")), "−8 % en 30 jours"),
-    Product(3, "Dyson V12 Detect Slim", "Maison", "🧹", 649.0,
-        listOf(Offer("HomePlus",499.0,0.0,"Livraison offerte"), Offer("MegaShop",519.0,0.0,"Livraison 2–3 jours"), Offer("TechMarket",539.0,5.90,"En stock")), "−15 % en 30 jours"),
-    Product(4, "Samsung Galaxy Tab S10", "Tablettes", "📲", 999.0,
-        listOf(Offer("MegaShop",849.0,0.0,"Livraison offerte"), Offer("TechMarket",869.0,0.0,"En stock"), Offer("PhoneStore",889.0,4.99,"Livraison 2–3 jours")), "−6 % en 30 jours"),
-    Product(5, "JBL Flip 6", "Audio", "🔊", 149.0,
-        listOf(Offer("AudioZone",89.0,0.0,"Livraison offerte"), Offer("MegaShop",94.0,3.99,"Livraison 2–3 jours")), "−10 % en 30 jours")
-)
+private val sampleProducts = emptyList<Product>()
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -115,7 +105,7 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
         scanLoading = false
     }
 
-    val categories = listOf("Tout", "Smartphones", "Audio", "Maison", "Tablettes")
+    val categories = listOf("Tout", "Alimentation", "Boissons", "Beauté", "Bébé", "Bricolage", "Électroménager", "Informatique", "Jardin", "Jeux vidéo", "Jouets", "Livres", "Maison", "Mode", "Animalerie", "Santé", "Smartphones", "Audio", "TV", "Sport", "Auto")
     val visible = sampleProducts.filter {
         (category == "Tout" || it.category == category) &&
         it.name.contains(search, ignoreCase = true) &&
@@ -188,10 +178,10 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
                 item {
                     Column(Modifier.padding(horizontal = 17.dp, vertical = 22.dp)) {
                         Text(if (showFavorites) "Mes favoris" else "Les prix à surveiller", color = Navy, fontSize = 22.sp, fontWeight = FontWeight.ExtraBold)
-                        Text("Sélection de démonstration", color = Muted, fontSize = 12.sp)
+                        Text("Prix réels uniquement · Sources officielles et partenaires autorisés", color = Muted, fontSize = 12.sp)
                         Spacer(Modifier.height(15.dp))
-                        Row(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
-                            categories.forEach { item ->
+                        LazyRow(horizontalArrangement = Arrangement.spacedBy(7.dp)) {
+                            items(categories) { item ->
                                 FilterChip(
                                     selected = category == item,
                                     onClick = { category = item },
@@ -204,7 +194,25 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
                     }
                 }
                 if (visible.isEmpty()) {
-                    item { Text("Aucun produit trouvé.", color = Muted, modifier = Modifier.padding(22.dp)) }
+                    item {
+                        Card(
+                            modifier = Modifier.fillMaxWidth().padding(horizontal = 17.dp, vertical = 8.dp),
+                            shape = RoundedCornerShape(16.dp),
+                            colors = CardDefaults.cardColors(containerColor = Color.White)
+                        ) {
+                            Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(9.dp)) {
+                                Icon(Icons.Default.VerifiedUser, null, tint = Blue, modifier = Modifier.size(26.dp))
+                                Text("Comparateur en préparation", color = Navy, fontSize = 17.sp, fontWeight = FontWeight.Bold)
+                                Text(
+                                    "Aucun prix fictif n’est affiché. Les offres apparaîtront uniquement après connexion à une source autorisée et vérification du prix.",
+                                    color = Muted, fontSize = 12.sp
+                                )
+                                Text("Actualisation souhaitée : toutes les heures.", color = Green, fontSize = 12.sp, fontWeight = FontWeight.SemiBold)
+                                Text("Enseignes prévues : Amazon, Cdiscount, BUT, Auchan, Fnac, Darty, Boulanger, Carrefour et Leclerc.", color = Navy, fontSize = 11.sp)
+                                Text("Les données nécessitent encore les accès partenaires/API des enseignes.", color = Muted, fontSize = 10.sp)
+                            }
+                        }
+                    }
                 } else {
                     items(visible, key = { it.id }) { product ->
                         ProductCard(
@@ -232,7 +240,7 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
                     }
                 }
                 item {
-                    Text("PriceRadar · Prototype 1.0 · Prix fictifs de démonstration", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(15.dp))
+                    Text("PriceRadar · Prix affichés uniquement après validation d’une source", color = Muted, fontSize = 10.sp, modifier = Modifier.fillMaxWidth().padding(15.dp))
                 }
             }
         }
@@ -244,7 +252,7 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
                     Spacer(Modifier.height(5.dp))
                     Text(product.name, color = Navy, fontSize = 21.sp, fontWeight = FontWeight.Bold)
                     Spacer(Modifier.height(9.dp))
-                    Text("Offres fictives de démonstration — aucun achat réel possible.", color = Color(0xFF936314), fontSize = 11.sp)
+                    Text("Offres issues de sources autorisées uniquement.", color = Color(0xFF936314), fontSize = 11.sp)
                     Spacer(Modifier.height(12.dp))
                     product.offers.sortedBy { it.price + it.shipping }.forEachIndexed { index, offer ->
                         Row(Modifier.fillMaxWidth().padding(vertical = 12.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -271,7 +279,7 @@ fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
             AlertDialog(
                 onDismissRequest = { alertProduct = null },
                 title = { Text("Alerte de prix") },
-                text = { Text("Les alertes automatiques pour ${product.name} seront activées dans une prochaine version connectée à un serveur.") },
+                text = { Text("Les alertes seront activées lorsque les sources de prix autorisées seront connectées au serveur.") },
                 confirmButton = { TextButton(onClick = { alertProduct = null }) { Text("Compris") } }
             )
         }

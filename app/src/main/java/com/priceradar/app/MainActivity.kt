@@ -1,6 +1,10 @@
 package com.priceradar.app
 
 import android.os.Bundle
+import android.widget.Toast
+import com.google.mlkit.vision.barcode.common.Barcode
+import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
+import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
@@ -22,6 +26,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.text.NumberFormat
 import java.util.Locale
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.net.HttpURLConnection
+import java.net.URL
 
 private val Navy = Color(0xFF101B36)
 private val Blue = Color(0xFF4169F5)
@@ -31,6 +40,7 @@ private val Green = Color(0xFF168653)
 private val currency = NumberFormat.getCurrencyInstance(Locale.FRANCE)
 
 data class Offer(val shop: String, val price: Double, val shipping: Double, val note: String)
+data class FoodLookup(val name: String, val brands: String, val imageUrl: String?)
 data class Product(
     val id: Int,
     val name: String,
@@ -60,19 +70,50 @@ private val sampleProducts = listOf(
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { PriceRadarApp() }
+        setContent {
+            PriceRadarApp(onScan = { onResult -> launchBarcodeScanner(onResult) })
+        }
+    }
+
+    private fun launchBarcodeScanner(onResult: (String) -> Unit) {
+        val options = GmsBarcodeScannerOptions.Builder()
+            .setBarcodeFormats(
+                Barcode.FORMAT_EAN_13,
+                Barcode.FORMAT_EAN_8,
+                Barcode.FORMAT_UPC_A,
+                Barcode.FORMAT_UPC_E
+            )
+            .build()
+
+        GmsBarcodeScanning.getClient(this, options).startScan()
+            .addOnSuccessListener { barcode ->
+                barcode.rawValue?.let(onResult)
+            }
+            .addOnFailureListener {
+                Toast.makeText(this, "Impossible d’ouvrir le scanner. Vérifiez Google Play services.", Toast.LENGTH_LONG).show()
+            }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun PriceRadarApp() {
+fun PriceRadarApp(onScan: ((String) -> Unit) -> Unit) {
     var search by remember { mutableStateOf("") }
     var category by remember { mutableStateOf("Tout") }
     var favorites by remember { mutableStateOf(setOf<Int>()) }
     var selected by remember { mutableStateOf<Product?>(null) }
     var showFavorites by remember { mutableStateOf(false) }
     var alertProduct by remember { mutableStateOf<Product?>(null) }
+    var scannedCode by remember { mutableStateOf<String?>(null) }
+    var scanLookup by remember { mutableStateOf<FoodLookup?>(null) }
+    var scanLoading by remember { mutableStateOf(false) }
+
+    LaunchedEffect(scannedCode) {
+        val code = scannedCode ?: return@LaunchedEffect
+        scanLoading = true
+        scanLookup = withContext(Dispatchers.IO) { lookupFoodProduct(code) }
+        scanLoading = false
+    }
 
     val categories = listOf("Tout", "Smartphones", "Audio", "Maison", "Tablettes")
     val visible = sampleProducts.filter {
@@ -131,6 +172,9 @@ fun PriceRadarApp() {
                             }
                             if (search.isNotEmpty()) IconButton(onClick = { search = "" }, modifier = Modifier.size(25.dp)) {
                                 Icon(Icons.Default.Close, null, tint = Muted)
+                            }
+                            IconButton(onClick = { onScan { code -> scannedCode = code; scanLookup = null } }) {
+                                Icon(Icons.Default.QrCodeScanner, contentDescription = "Scanner un code-barres", tint = Blue)
                             }
                         }
                         Spacer(Modifier.height(13.dp))
@@ -231,6 +275,35 @@ fun PriceRadarApp() {
                 confirmButton = { TextButton(onClick = { alertProduct = null }) { Text("Compris") } }
             )
         }
+
+        scannedCode?.let { code ->
+            AlertDialog(
+                onDismissRequest = { scannedCode = null; scanLookup = null },
+                title = { Text("Code-barres détecté") },
+                text = {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text("Code : $code", color = Muted, fontSize = 12.sp)
+                        if (scanLoading) {
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                                Spacer(Modifier.width(10.dp))
+                                Text("Recherche du produit…", fontSize = 13.sp)
+                            }
+                        } else if (scanLookup != null) {
+                            Text(scanLookup!!.name, color = Navy, fontWeight = FontWeight.Bold)
+                            if (scanLookup!!.brands.isNotBlank()) Text("Marque : ${scanLookup!!.brands}", fontSize = 12.sp, color = Muted)
+                            Text("Fiche produit trouvée dans Open Food Facts. Les prix des magasins ne sont pas encore connectés.", fontSize = 11.sp)
+                        } else {
+                            Text("Produit non trouvé dans Open Food Facts, ou service momentanément indisponible.", fontSize = 13.sp)
+                            Text("La lecture du code-barres a bien fonctionné.", fontSize = 11.sp, color = Muted)
+                        }
+                    }
+                },
+                confirmButton = {
+                    TextButton(onClick = { scannedCode = null; scanLookup = null }) { Text("Fermer") }
+                }
+            )
+        }
     }
 }
 
@@ -279,5 +352,31 @@ fun ProductCard(product: Product, favorite: Boolean, onFavorite: () -> Unit, onC
                 }
             }
         }
+    }
+}
+
+
+private fun lookupFoodProduct(barcode: String): FoodLookup? {
+    var connection: HttpURLConnection? = null
+    return try {
+        connection = (URL("https://world.openfoodfacts.org/api/v2/product/$barcode.json").openConnection() as HttpURLConnection).apply {
+            requestMethod = "GET"
+            connectTimeout = 8000
+            readTimeout = 8000
+            setRequestProperty("User-Agent", "PriceRadar/1.1 (Android)")
+        }
+        if (connection.responseCode != HttpURLConnection.HTTP_OK) return null
+        val body = connection.inputStream.bufferedReader().use { it.readText() }
+        val root = JSONObject(body)
+        if (root.optInt("status", 0) != 1) return null
+        val product = root.optJSONObject("product") ?: return null
+        val name = product.optString("product_name").takeIf { it.isNotBlank() } ?: "Produit sans nom"
+        val brands = product.optString("brands")
+        val imageUrl = product.optString("image_url").takeIf { it.startsWith("http") }
+        FoodLookup(name, brands, imageUrl)
+    } catch (_: Exception) {
+        null
+    } finally {
+        connection?.disconnect()
     }
 }
